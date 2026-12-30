@@ -536,6 +536,15 @@ SS.pull = function(done){
     .catch(function(){ note('error'); done(null); });
 };
 
+SS.__save = function(p){
+  return SS.client.from('records').update({ data: p.data, updated_at: p.updated_at })
+    .eq('user_id', p.user_id).select('user_id')
+    .then(function(r){
+      if (r.error) return { error: r.error };
+      if (r.data && r.data.length) return { error: null };
+      return SS.client.from('records').insert(p).then(function(r2){ return { error: r2.error }; });
+    });
+};
 var timer = null, pending = null;
 SS.push = function(data){
   if (!SS.client || !SS.user) return;
@@ -544,7 +553,7 @@ SS.push = function(data){
   timer = setTimeout(function(){
     var payload = { user_id: SS.user.id, data: pending, updated_at: new Date().toISOString() };
     note('syncing');
-    SS.client.from('records').upsert(payload, { onConflict:'user_id' })
+    SS.__save(payload)
       .then(function(r){ note(r.error ? 'error' : 'saved'); })
       .catch(function(){ note('error'); });
   }, 1200);
