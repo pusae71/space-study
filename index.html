@@ -364,8 +364,7 @@ a{color:var(--text-link)}a:hover{color:var(--text-link-hover)}
 .sfv{font:var(--type-body-sm);color:var(--text-secondary);text-wrap:pretty;flex:1;min-width:0;overflow-wrap:anywhere}
 .srcact{display:flex;gap:7px;margin-top:13px}
 .upd{position:fixed;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:50;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px;border-radius:var(--radius-card);background:var(--paper);border:1px solid var(--hairline-strong);font:var(--type-caption);color:var(--text-primary)}
-a.srcgo{display:inline-block;text-decoration:none;max-width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis}
-a.srcgo.free{background:var(--yuzu);border-color:var(--yuzu);color:var(--ink);font-weight:var(--weight-semibold)}
+a.srcgo{display:inline-block;text-decoration:none;max-width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;background:var(--yuzu);border-color:var(--yuzu);color:var(--ink);font-weight:var(--weight-semibold)}
 .minibtn.onbtn{background:var(--action-primary);border-color:var(--action-primary);color:var(--text-on-action)}
 .ver{margin-top:30px;text-align:center;font:var(--type-code);color:var(--text-placeholder)}
 .acct{margin-top:24px;padding:17px 18px;border:1px solid var(--hairline);border-radius:var(--radius-card)}
@@ -589,7 +588,7 @@ window.SPACE_STUDY={"quarters":[{"id":"Q1","label":"Q1 HUMAN","kr":"인간","q":
 (function(){
 var D = window.SPACE_STUDY;
 var KEY = 'spaceStudy.v2';
-var APP_VERSION = 'v25 · 2027-01-01';
+var APP_VERSION = 'v26 · 2027-01-01';
 var app = document.getElementById('app');
 
 var S = { screen:'home', month:1, week:'01', checks:{}, outputs:{}, memos:{}, reads:{}, notes:[], journals:[], query:'', filters:[], draft:null, editId:null, note:null, noteId:null, noteBack:'notes', viewId:null, notesPage:1, showAppx:false, formBack:'journals', saveMsg:'', otpEmail:'', otpSent:false, authMsg:'' };
