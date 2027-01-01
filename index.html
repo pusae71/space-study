@@ -363,6 +363,7 @@ a{color:var(--text-link)}a:hover{color:var(--text-link-hover)}
 .sfk{font:var(--type-code);color:var(--text-meta);flex:none;width:56px}
 .sfv{font:var(--type-body-sm);color:var(--text-secondary);text-wrap:pretty;flex:1}
 .srcact{display:flex;gap:7px;margin-top:13px}
+.upd{position:fixed;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:50;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px;border-radius:var(--radius-card);background:var(--paper);border:1px solid var(--hairline-strong);font:var(--type-caption);color:var(--text-primary)}
 .minibtn.onbtn{background:var(--action-primary);border-color:var(--action-primary);color:var(--text-on-action)}
 .ver{margin-top:30px;text-align:center;font:var(--type-code);color:var(--text-placeholder)}
 .acct{margin-top:24px;padding:17px 18px;border:1px solid var(--hairline);border-radius:var(--radius-card)}
@@ -534,8 +535,21 @@ SS.pull = function(done){
   if (!SS.client || !SS.user) return done(null);
   note('syncing');
   SS.client.from('records').select('data,updated_at').eq('user_id', SS.user.id).maybeSingle()
-    .then(function(r){ note('idle'); done(r.error ? null : (r.data || null)); })
-    .catch(function(){ note('error'); done(null); });
+    .then(function(r){
+      if (r.error){ note('error'); return done(null, true); }
+      SS.at = r.data ? r.data.updated_at : null;
+      note('idle'); done(r.data || null);
+    })
+    .catch(function(){ note('error'); done(null, true); });
+};
+// 다른 기기에서 저장한 것이 있는지 시각만 먼저 확인한다
+SS.changed = function(done){
+  if (!SS.client || !SS.user || SS.busy) return;
+  SS.client.from('records').select('updated_at').eq('user_id', SS.user.id).maybeSingle()
+    .then(function(r){
+      if (r.error || !r.data || SS.busy) return;
+      if (!SS.at || Date.parse(SS.at) !== Date.parse(r.data.updated_at)) done();
+    }, function(){});
 };
 
 SS.__save = function(p){
@@ -550,14 +564,15 @@ SS.__save = function(p){
 var timer = null, pending = null;
 SS.push = function(data){
   if (!SS.client || !SS.user) return;
-  pending = data;
+  pending = data; SS.busy = true;
   clearTimeout(timer);
-  timer = setTimeout(function(){
+  var mine = timer = setTimeout(function(){
+    var end = function(s){ if (timer === mine) SS.busy = false; note(s); };
     var payload = { user_id: SS.user.id, data: pending, updated_at: new Date().toISOString() };
     note('syncing');
     SS.__save(payload)
-      .then(function(r){ note(r.error ? 'error' : 'saved'); })
-      .catch(function(){ note('error'); });
+      .then(function(r){ if (!r.error) SS.at = payload.updated_at; end(r.error ? 'error' : 'saved'); })
+      .catch(function(){ end('error'); });
   }, 1200);
 };
 })();
@@ -572,7 +587,7 @@ window.SPACE_STUDY={"quarters":[{"id":"Q1","label":"Q1 HUMAN","kr":"인간","q":
 (function(){
 var D = window.SPACE_STUDY;
 var KEY = 'spaceStudy.v2';
-var APP_VERSION = 'v22 · 2027-01-01';
+var APP_VERSION = 'v23 · 2027-01-01';
 var app = document.getElementById('app');
 
 var S = { screen:'home', month:1, week:'01', checks:{}, outputs:{}, memos:{}, reads:{}, notes:[], journals:[], query:'', filters:[], draft:null, editId:null, note:null, noteId:null, noteBack:'notes', viewId:null, notesPage:1, showAppx:false, formBack:'journals', saveMsg:'', otpEmail:'', otpSent:false, authMsg:'' };
@@ -1414,7 +1429,9 @@ document.addEventListener('change', function(e){
 
 function afterAuth(){
   if (!window.SS || !SS.user){ render(); return; }
-  SS.pull(function(row){
+  SS.pull(function(row, failed){
+    // 서버 기록을 읽지 못했으면 덮어쓰지 않고 다음 확인 때 다시 맞춘다
+    if (failed){ render(); return; }
     if (row && row.data){
       var remote = row.data;
       var localSavedAt = 0;
@@ -1426,6 +1443,70 @@ function afterAuth(){
     render();
   });
 }
+
+// 쓰는 중이면 화면을 다시 그리거나 새로고침하지 않는다
+function isWriting(){
+  if (S.draft || S.note) return true;
+  var a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+  var m = document.getElementById('memo'), g = document.getElementById('magic');
+  return !!(m && m.value !== (S.memos[S.week] || '')) || !!(g && g.value) || S.otpSent;
+}
+
+// 다른 기기의 새 기록을 가져온다. 보고 있던 달과 주차는 그대로 둔다
+function syncNow(){
+  if (!window.SS || !SS.user) return;
+  SS.changed(function(){
+    SS.pull(function(row, failed){
+      if (failed || SS.busy) return;
+      var remote = row && row.data, local = 0;
+      try { local = (JSON.parse(localStorage.getItem(KEY)) || {}).savedAt || 0; } catch(e){}
+      if (!remote || (remote.savedAt || 0) < local){ SS.push(snapshot()); return; }
+      if (remote.savedAt === local) return;
+      var mo = S.month, wk = S.week, writing = isWriting();
+      applySnapshot(remote); S.month = mo; S.week = wk;
+      var o = snapshot(); o.savedAt = remote.savedAt;
+      try { localStorage.setItem(KEY, JSON.stringify(o)); } catch(e){}
+      if (!writing) render();
+    });
+  });
+}
+
+// 새 버전: version.json의 v가 APP_VERSION과 다르면 적용한다. 배포할 때 둘을 함께 바꾼다
+function applyUpdate(v){
+  try { sessionStorage.setItem('spaceStudy.tried', v); } catch(e){}
+  var u = new URL(location.href); u.searchParams.set('v', v.split(' ')[0] + '-' + Date.now()); location.replace(u.toString());
+}
+function checkVersion(){
+  if (!window.fetch || location.protocol === 'file:') return;
+  fetch('version.json?t=' + Date.now(), { cache:'no-store' })
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(j){
+      var v = j && j.v, tried = '';
+      if (!v || v === APP_VERSION) return;
+      try { tried = sessionStorage.getItem('spaceStudy.tried'); } catch(e){ tried = v; }
+      if (!isWriting() && !(window.SS && SS.busy) && tried !== v) return applyUpdate(v);
+      if (document.getElementById('upd')) return;
+      var d = document.createElement('div');
+      d.id = 'upd'; d.className = 'upd'; d.setAttribute('role', 'status');
+      d.innerHTML = '<span>새 버전이 나왔다. 쓰던 글을 저장한 뒤 누른다.</span><button class="minibtn" type="button">업데이트</button>';
+      d.querySelector('button').addEventListener('click', function(){
+        if (isWriting() && !confirm('저장하지 않은 글은 사라집니다. 지금 업데이트할까요?')) return;
+        applyUpdate(v);
+      });
+      document.body.appendChild(d);
+    })
+    .catch(function(){});
+}
+var lastCheck = 0;
+function wake(){
+  if (document.visibilityState !== 'visible' || Date.now() - lastCheck < 5000) return;
+  lastCheck = Date.now(); checkVersion(); syncNow();
+}
+document.addEventListener('visibilitychange', wake);
+['focus','pageshow','online'].forEach(function(n){ window.addEventListener(n, wake); });
+setInterval(wake, 60000);
+setTimeout(wake, 2500);
 
 if (window.SS){
   SS.onchange = function(){ var el = document.getElementById('syncstate'); if (el) el.textContent = syncLabel(); };
