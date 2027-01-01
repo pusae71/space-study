@@ -587,7 +587,7 @@ window.SPACE_STUDY={"quarters":[{"id":"Q1","label":"Q1 HUMAN","kr":"인간","q":
 (function(){
 var D = window.SPACE_STUDY;
 var KEY = 'spaceStudy.v2';
-var APP_VERSION = 'v23 · 2027-01-01';
+var APP_VERSION = 'v24 · 2027-01-01';
 var app = document.getElementById('app');
 
 var S = { screen:'home', month:1, week:'01', checks:{}, outputs:{}, memos:{}, reads:{}, notes:[], journals:[], query:'', filters:[], draft:null, editId:null, note:null, noteId:null, noteBack:'notes', viewId:null, notesPage:1, showAppx:false, formBack:'journals', saveMsg:'', otpEmail:'', otpSent:false, authMsg:'' };
@@ -964,7 +964,7 @@ function download(name, mime, text){
 
 function exportJSON(){
   download('space-study-backup.json', 'application/json',
-    JSON.stringify({ version:2, exported:new Date().toISOString(), month:S.month, week:S.week, checks:S.checks, outputs:S.outputs, memos:S.memos, notes:S.notes, journals:S.journals }, null, 1));
+    JSON.stringify({ version:2, exported:new Date().toISOString(), month:S.month, week:S.week, checks:S.checks, outputs:S.outputs, memos:S.memos, reads:S.reads, notes:S.notes, journals:S.journals }, null, 1));
 }
 
 function exportBook(){
