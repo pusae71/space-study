@@ -409,6 +409,14 @@ body{display:block}
 .weekly-extra .extra-table{overflow-x:auto;max-width:100%;margin:12px 0}.weekly-extra .extra-table table{border-collapse:collapse;width:100%;min-width:420px}.weekly-extra .extra-table td,.weekly-extra .extra-table th{padding:8px;text-align:left;vertical-align:top;border:1px solid var(--hairline);min-width:80px}.weekly-extra .extra-table th{color:var(--text-primary);background:var(--purple-soft)}
 .weekly-extra audio{width:100%;max-width:100%;margin:14px 0 6px;display:block}
 .weekly-extra .extra-link{display:inline-block;margin:10px 0;font:var(--type-caption)}
+.worksheet-note{margin:14px 0;font:var(--type-caption);line-height:1.6;color:var(--text-secondary)}
+.worksheet-field{display:block;margin:12px 0;color:var(--text-primary);font:var(--type-body-sm)}
+.worksheet-field textarea,.worksheet-cell{box-sizing:border-box;border:1px solid var(--border-divider);border-radius:8px;background:var(--surface-card,transparent);color:var(--text-primary);font:inherit;font-size:16px;line-height:1.5;padding:8px;width:100%;min-height:48px;display:block;margin-top:5px}
+.worksheet-field textarea:focus,.worksheet-cell:focus{outline:2px solid var(--action-primary);outline-offset:1px}
+.worksheet-table table{min-width:540px!important}.worksheet-table td{min-width:100px!important}.worksheet-cell{margin:0;min-width:90px}
+.worksheet-footer{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:18px}
+.worksheet-status{font:var(--type-caption);color:var(--text-secondary);min-width:0;overflow-wrap:anywhere}
+.worksheet-cell::-webkit-scrollbar{width:6px}
 </style>
 
 <script src="weekly/fieldnote-content.js"></script>
@@ -606,12 +614,12 @@ window.SPACE_STUDY={"quarters":[{"id":"Q1","label":"Q1 HUMAN","kr":"인간","q":
 (function(){
 var D = window.SPACE_STUDY;
 var KEY = 'spaceStudy.v2';
-var APP_VERSION = 'v28 · 2027-01-02';
+var APP_VERSION = 'v29 · 2027-01-02';
 var app = document.getElementById('app');
 
-var S = { screen:'home', month:1, week:'01', checks:{}, outputs:{}, memos:{}, reads:{}, notes:[], journals:[], query:'', filters:[], draft:null, editId:null, note:null, noteId:null, noteBack:'notes', viewId:null, notesPage:1, showAppx:false, formBack:'journals', saveMsg:'', otpEmail:'', otpSent:false, authMsg:'' };
-try { var raw = localStorage.getItem(KEY); if (raw) { var o = JSON.parse(raw); ['month','week','checks','outputs','memos','reads','notes','journals'].forEach(function(k){ if (o[k] !== undefined) S[k] = o[k]; }); } } catch(e){}
-function persist(){ try { localStorage.setItem(KEY, JSON.stringify(snapshot())); } catch(e){} if (window.SS && SS.user) SS.push(snapshot()); }
+var S = { screen:'home', month:1, week:'01', checks:{}, outputs:{}, memos:{}, reads:{}, notes:[], journals:[], worksheets:{}, query:'', filters:[], draft:null, editId:null, note:null, noteId:null, noteBack:'notes', viewId:null, notesPage:1, showAppx:false, formBack:'journals', saveMsg:'', otpEmail:'', otpSent:false, authMsg:'' };
+try { var raw = localStorage.getItem(KEY); if (raw) { var o = JSON.parse(raw); ['month','week','checks','outputs','memos','reads','notes','journals','worksheets'].forEach(function(k){ if (o[k] !== undefined) S[k] = o[k]; }); } } catch(e){}
+function persist(){ var snap = snapshot(), ok = true; try { localStorage.setItem(KEY, JSON.stringify(snap)); } catch(e){ ok = false; } if (window.SS && SS.user) SS.push(snap); return ok; }
 
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 function pad(n){ return n < 10 ? '0' + n : '' + n; }
@@ -890,10 +898,108 @@ function weekReadingHTML(w){
     '<div class="cap" style="margin-top:10px">‘무료 원문 읽기’가 없는 자료는 초록만 보이거나 구매·도서관 이용이 필요할 수 있다.</div><div class="stack" style="margin-top:12px">' + refs + '</div></details>' : '') +
     '</section>';
 }
+// Fieldnote answers are independent of checks, reading notes, journals and output photos.
+var worksheetStorageOK = null;
+var worksheetOpen = {}; // only UI state; worksheet text is saved in the existing account snapshot
+var worksheetRowsOpen = {};
+function worksheetData(n){ return (S.worksheets && S.worksheets[n]) || {}; }
+function worksheetValue(n, key){ var v = worksheetData(n)[key]; return typeof v === 'string' ? v : ''; }
+function worksheetHas(n){ return Object.keys(worksheetData(n)).some(function(k){ return !!worksheetValue(n,k); }); }
+function worksheetInput(n, key, label, rows){
+  return '<label class="worksheet-field">' + esc(label) + '<textarea rows="' + (rows || 3) + '" data-worksheet="' + esc(key) + '" data-worksheet-week="' + n + '" placeholder="직접 입력하세요">' + esc(worksheetValue(n,key)) + '</textarea></label>';
+}
+function worksheetPlain(s){ return s.replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"'); }
+var W01_ROW_LABELS = ['W 창가','B 벽면','C 중앙'];
+function worksheetHeaders(html){
+  var m = /<thead><tr>([\s\S]*?)<\/tr><\/thead>/.exec(html);
+  return m ? (m[1].match(/<th[^>]*>[\s\S]*?<\/th>/g) || []).map(worksheetPlain) : [];
+}
+function worksheetRows(n, headers){
+  var count = Math.max(3, worksheetRowsOpen[n] || 0);
+  Object.keys(worksheetData(n)).forEach(function(k){ var m = /^cell-(\d+)-(\d+)$/.exec(k); if (m) count = Math.max(count,+m[1]+1); });
+  var rows = '';
+  for (var r=0; r<count; r++){
+    rows += '<tr>';
+    for(var c=0; c<headers.length; c++){
+      if (n === '01' && r < W01_ROW_LABELS.length && c === 0){
+        rows += '<td>' + esc(W01_ROW_LABELS[r]) + '</td>'; continue;
+      }
+      var key = 'cell-' + r + '-' + c;
+      rows += '<td><textarea class="worksheet-cell" rows="2" data-worksheet="' + key + '" data-worksheet-week="' + n + '" aria-label="' + esc((r+1) + '행 · ' + headers[c]) + '" placeholder="입력">' + esc(worksheetValue(n,key)) + '</textarea></td>';
+    }
+    rows += '</tr>';
+  }
+  return rows;
+}
+function worksheetStatus(n){
+  if (worksheetStorageOK === false) return '이 기기에 저장하지 못했습니다. 백업을 저장하거나 다시 시도하세요.';
+  return worksheetHas(n) ? '이 기기에 자동 저장됨 · 언제든 수정 가능' : '입력하면 이 기기에 자동 저장됩니다.';
+}
+function worksheetSyncLabel(){
+  if (!window.SS || !SS.user) return '로그인하면 계정에도 동기화됩니다.';
+  if (SS.busy || SS.status === 'syncing') return '계정에 동기화 중…';
+  if (SS.status === 'error') return '계정 동기화 실패 · 다시 시도';
+  if (SS.status === 'saved') return '계정 동기화 완료';
+  return '계정 동기화 켜짐';
+}
+function worksheetUpdateStatus(n){
+  var heading = document.getElementById('worksheet-summary');
+  var title = 'FIELD / APPLY · 관찰과 설계 실습' + (worksheetHas(n) ? ' · 기록 있음' : '');
+  if (heading && heading.textContent !== title) heading.textContent = title;
+  var el = document.getElementById('worksheet-status');
+  var label = worksheetStatus(n);
+  if (el && el.textContent !== label) el.textContent = label;
+  var sync = document.getElementById('worksheet-sync');
+  var state = worksheetSyncLabel();
+  if (sync && sync.textContent !== state) sync.textContent = state;
+}
+function worksheetSet(n,key,value){
+  if (!D.weeks.some(function(w){ return w.n === n; })) return;
+  if (!/^(place|unit|conditions|observed|interpretation|alternatives|verification|design|intent|variable|metrics|reconsider|cell-\d+-\d+)$/.test(key)) return;
+  if (worksheetValue(n,key) === value) return;
+  if (!S.worksheets) S.worksheets = {};
+  var data = S.worksheets[n] || (S.worksheets[n] = {});
+  if (value) data[key] = value; else delete data[key];
+  if (!Object.keys(data).length) delete S.worksheets[n];
+  worksheetStorageOK = persist();
+  worksheetUpdateStatus(n);
+}
+function editableWorksheetHTML(w,x){
+  var n = w.n, html = x.field, headers = worksheetHeaders(html);
+  // Preserve the original exercises and exact week-specific column headers.
+  // The empty answer blanks become textareas, not proposed answers.
+  if (n === '01'){
+    html = html.replace('<h3>FIELD · Seat Choice Map (20~30분)</h3>',function(m){ return m + worksheetInput(n,'place','장소·일시',2) + worksheetInput(n,'unit','관찰 단위·시간',2) + worksheetInput(n,'conditions','확인 가능한 조건',2); });
+  } else {
+    html = html.replace('<p>장소·일시: ___ / 관찰 단위·시간: ___ / 확인 가능한 조건: ___</p>',function(){ return worksheetInput(n,'place','장소·일시',2) + worksheetInput(n,'unit','관찰 단위·시간',2) + worksheetInput(n,'conditions','확인 가능한 조건',2); });
+  }
+  html = html.replace(/<li>(\[O\][^<]*?): ___<\/li>/,function(_,label){ return '<li>' + worksheetInput(n,'observed',label) + '</li>'; });
+  html = html.replace(/<li>(\[해석\][^<]*?): ___<\/li>/,function(_,label){ return '<li>' + worksheetInput(n,'interpretation',label) + '</li>'; });
+  html = html.replace(/<li>(\[대안(?: 설명)?\][^<]*?): ___(?: \/ ___)?<\/li>/,function(_,label){ return '<li>' + worksheetInput(n,'alternatives',label) + '</li>'; });
+  html = html.replace(/<li>(\[다음 검증\][^<]*?): ___<\/li>/,function(_,label){ return '<li>' + worksheetInput(n,'verification',label) + '</li>'; });
+  if (n === '01'){
+    html = html.replace(/<li>설계 의도: 사람이 ___ 할 수 있도록 한다\.<\/li>/,function(){ return '<li>' + worksheetInput(n,'intent','설계 의도: 사람이 무엇을 할 수 있도록 할 것인가?') + '</li>'; });
+    html = html.replace('<li>바꿀 변수 1개: ___</li>',function(){ return '<li>' + worksheetInput(n,'variable','바꿀 변수 1개') + '</li>'; });
+    html = html.replace('<li>기록할 지표 2개: ___ / ___</li>',function(){ return '<li>' + worksheetInput(n,'metrics','기록할 지표 2개') + '</li>'; });
+    html = html.replace('<li>기대와 반대의 결과가 나왔을 경우 재검토할 가설: ___</li>',function(){ return '<li>' + worksheetInput(n,'reconsider','기대와 반대의 결과가 나왔을 경우 재검토할 가설') + '</li>'; });
+  }
+  if (headers.length){
+    html = html.replace('<div class="extra-table">','<div class="extra-table worksheet-table">');
+    html = html.replace(/<tbody>[\s\S]*?<\/tbody>/,function(){ return '<tbody id="worksheet-rows">' + worksheetRows(n,headers) + '</tbody>'; });
+    html = html.replace('</table></div>', '</table></div><button type="button" class="minibtn" data-worksheet-add="' + n + '">+ 기록 행 추가</button>');
+  }
+  // Every exercise has a dedicated design-response field, distinct from analysis.
+  html = html.replace(/(<p><strong>OUTPUT<\/strong>[\s\S]*?<\/p>)/,function(m){ return worksheetInput(n,'design','나의 설계 실습 · 판단, 수정안, 검증 계획',5) + m; });
+  html = html.replace('기존 주차의 산출물·저널에 직접 기록한다.', '필요한 사진·스케치는 기존 주차의 산출물·저널에 따로 기록한다.');
+  return html;
+}
 function weekFieldHTML(w){
   var x = WEEK_EXTRAS[w.n]; if (!x || !x.field) return '';
-  return '<section class="weekly-extra" aria-label="관찰·설계 실습"><details class="card"><summary>FIELD / APPLY · 관찰과 설계 실습</summary><div class="extra-copy">' + x.field + '</div>' +
-    (x.fieldFile ? '<a class="extra-link" href="' + esc(x.fieldFile) + '" download>실습 양식 저장</a>' : '') + '</details></section>';
+  return '<section class="weekly-extra" aria-label="관찰·설계 실습"><details class="card" id="worksheet-details"' + (worksheetOpen[w.n] ? ' open' : '') + '><summary id="worksheet-summary">FIELD / APPLY · 관찰과 설계 실습' + (worksheetHas(w.n) ? ' · 기록 있음' : '') + '</summary>' +
+    '<div class="worksheet-note">이번 주 관찰과 설계 실습을 아래에 직접 작성하세요. 입력할 때마다 자동 저장되며 다시 열어 수정할 수 있습니다. 기록표는 좌우로 움직여 모든 열을 볼 수 있습니다.</div>' +
+    '<div class="extra-copy">' + editableWorksheetHTML(w,x) + '</div>' +
+    '<div class="worksheet-footer"><div class="worksheet-status"><span id="worksheet-status" role="status">' + esc(worksheetStatus(w.n)) + '</span><br><span id="worksheet-sync" role="status">' + esc(worksheetSyncLabel()) + '</span></div><button type="button" class="minibtn" data-worksheet-save="' + w.n + '">기록 저장</button></div>' +
+    (x.fieldFile ? '<a class="extra-link" href="' + esc(x.fieldFile) + '" download>빈 실습 양식 저장</a>' : '') + '</details></section>';
 }
 
 function week(){
@@ -995,9 +1101,9 @@ function form(){
     (S.editId ? '<button class="btn btn-quiet" data-delete="1">이 저널 삭제</button>' : '');
 }
 
-function snapshot(){ return { month:S.month, week:S.week, checks:S.checks, outputs:S.outputs, memos:S.memos, reads:S.reads, notes:S.notes, journals:S.journals, savedAt:Date.now() }; }
-function applySnapshot(o){ ['month','week','checks','outputs','memos','reads','notes','journals'].forEach(function(k){ if (o[k] !== undefined) S[k] = o[k]; }); }
-function localCount(){ return S.journals.length + S.notes.length + Object.keys(S.checks).length + Object.keys(S.memos).length; }
+function snapshot(){ return { month:S.month, week:S.week, checks:S.checks, outputs:S.outputs, memos:S.memos, reads:S.reads, notes:S.notes, journals:S.journals, worksheets:S.worksheets, savedAt:Date.now() }; }
+function applySnapshot(o){ ['month','week','checks','outputs','memos','reads','notes','journals','worksheets'].forEach(function(k){ if (o[k] !== undefined) S[k] = o[k]; }); }
+function localCount(){ return S.journals.length + S.notes.length + Object.keys(S.checks).length + Object.keys(S.memos).length + Object.keys(S.worksheets || {}).length; }
 
 function syncLabel(){
   if (!window.SS || SS.status === 'off') return '연결되지 않음';
@@ -1038,7 +1144,7 @@ function download(name, mime, text){
 
 function exportJSON(){
   download('space-study-backup.json', 'application/json',
-    JSON.stringify({ version:2, exported:new Date().toISOString(), month:S.month, week:S.week, checks:S.checks, outputs:S.outputs, memos:S.memos, reads:S.reads, notes:S.notes, journals:S.journals }, null, 1));
+    JSON.stringify({ version:2, exported:new Date().toISOString(), month:S.month, week:S.week, checks:S.checks, outputs:S.outputs, memos:S.memos, reads:S.reads, notes:S.notes, journals:S.journals, worksheets:S.worksheets }, null, 1));
 }
 
 function exportBook(){
@@ -1062,12 +1168,22 @@ function exportBook(){
       h += '<h3>' + YEAR + '년 ' + mid + '월 · ' + esc(m.title) + '</h3>';
       D.weeks.filter(function(w){ return w.month === mid; }).forEach(function(w){
         var memo = S.memos[w.n], shot = S.outputs[w.n], js2 = journalsOf(w.n);
-        if (doneOf(w.n) === 0 && !memo && !shot && !js2.length) return;
+        if (doneOf(w.n) === 0 && !memo && !shot && !js2.length && !worksheetHas(w.n)) return;
         h += '<div class="rec"><div class="k">' + wkFull(w.n) + ' · ' + wkRange(w.n) + (doneOf(w.n) === 5 ? ' <span class="done">완료</span>' : '') + '</div>';
         h += '<div style="font-weight:700;margin-top:4px">' + esc(w.title) + '</div>';
         h += '<div class="meta" style="margin-top:4px">OUTPUT · ' + esc(w.output) + '</div>';
         if (memo) h += '<div class="q">' + esc(memo) + '</div>';
         if (shot) h += '<img src="' + shot + '">';
+        if (worksheetHas(w.n)){
+          h += '<div style="margin-top:14px"><div class="k">FIELD / APPLY · 관찰과 설계 실습</div>';
+          var labels = {place:'장소·일시',unit:'관찰 단위·시간',conditions:'확인 가능한 조건',observed:'[O] 직접 확인한 사실',interpretation:'[해석] 가설',alternatives:'[대안 설명]',verification:'[다음 검증]',intent:'설계 의도',variable:'바꿀 변수',metrics:'기록할 지표',reconsider:'재검토할 가설',design:'나의 설계 실습'};
+          Object.keys(labels).forEach(function(k){ var value = worksheetValue(w.n,k); if (value) h += '<div class="k" style="margin-top:8px">' + esc(labels[k]) + '</div><div class="q">' + esc(value) + '</div>'; });
+          var columns = worksheetHeaders((WEEK_EXTRAS[w.n] || {}).field || '');
+          var rowRecords = {};
+          Object.keys(worksheetData(w.n)).forEach(function(k){ var mm = /^cell-(\d+)-(\d+)$/.exec(k); if (!mm || !worksheetValue(w.n,k)) return; (rowRecords[mm[1]] || (rowRecords[mm[1]] = {}))[mm[2]] = worksheetValue(w.n,k); });
+          Object.keys(rowRecords).sort(function(a,b){return +a - +b;}).forEach(function(r){ h += '<div class="q" style="margin-top:8px"><b>기록표 · ' + (w.n === '01' && W01_ROW_LABELS[r] ? esc(W01_ROW_LABELS[r]) : (+r+1)+'행') + '</b>'; Object.keys(rowRecords[r]).sort(function(a,b){return +a - +b;}).forEach(function(c){ h += '<br>' + esc(columns[c] || c) + ': ' + esc(rowRecords[r][c]); }); h += '</div>'; });
+          h += '</div>';
+        }
         js2.forEach(function(j){
           h += '<div style="margin-top:14px;padding-left:14px;border-left:2px solid #D98CF4">';
           h += '<div style="font-weight:600">' + esc(j.space || '') + '</div><div class="meta">' + esc(j.when || '') + '</div>';
@@ -1100,7 +1216,7 @@ function importJSON(file){
   r.onload = function(){
     try {
       var o = JSON.parse(r.result);
-      ['month','week','checks','outputs','memos','reads','notes','journals'].forEach(function(k){ if (o[k] !== undefined) S[k] = o[k]; });
+      ['month','week','checks','outputs','memos','reads','notes','journals','worksheets'].forEach(function(k){ if (o[k] !== undefined) S[k] = o[k]; });
       persist(); render();
     } catch(e){ alert('불러오지 못했습니다.'); }
   };
@@ -1290,6 +1406,8 @@ function track(){
 function render(){
   var v = S.screen === 'home' ? home() : S.screen === 'week' ? week() : S.screen === 'topic' ? topic() : S.screen === 'lecture' ? lecture() : S.screen === 'lectures' ? lectureList() : S.screen === 'journals' ? journalList() : S.screen === 'form' ? form() : S.screen === 'notes' ? notes() : S.screen === 'noteView' ? noteView() : S.screen === 'noteForm' ? noteForm() : S.screen === 'principles' ? principles() : track();
   app.innerHTML = v;
+  var details = document.getElementById('worksheet-details');
+  if (details){ var renderedWeek = S.week; details.addEventListener('toggle',function(){ if (details.isConnected) worksheetOpen[renderedWeek] = details.open; }); }
   var tab = S.screen === 'lectures' || (S.screen === 'lecture' && (S.lecBack || 'lectures') === 'lectures') ? 'lectures' : S.screen === 'journals' || S.screen === 'form' ? 'journals' : S.screen === 'notes' || S.screen === 'noteForm' || S.screen === 'noteView' ? 'notes' : S.screen === 'track' ? 'track' : S.screen === 'principles' ? 'principles' : 'home';
   Array.prototype.forEach.call(document.querySelectorAll('.navin button'), function(b){ b.classList.toggle('on', b.dataset.tab === tab); });
 }
@@ -1307,9 +1425,19 @@ document.addEventListener('click', function(e){
   var t = e.target;
   var tab = t.closest && t.closest('.navin button');
   if (tab){ S.draft = null; S.editId = null; S.note = null; S.noteId = null; S.saveMsg = ''; S.query = ''; goto(tab.dataset.tab); return; }
-  var el = t.closest ? t.closest('[data-go],[data-lecture],[data-topic],[data-week],[data-month],[data-step],[data-journal],[data-new],[data-save],[data-delete],[data-filter],[data-tag],[data-clearshot],[data-clearphoto],[data-savememo],[data-savedraft],[data-note],[data-noteview],[data-editnote],[data-notespage],[data-delnote],[data-newnote],[data-savenote],[data-deletenote],[data-exportbook],[data-exportjson],[data-signin],[data-sendcode],[data-verifycode],[data-verifylink],[data-signout],[data-read],[data-toggleappx],[data-srcnote],[data-google],[data-refresh]') : null;
+  var el = t.closest ? t.closest('[data-go],[data-lecture],[data-topic],[data-week],[data-month],[data-step],[data-journal],[data-new],[data-save],[data-delete],[data-filter],[data-tag],[data-clearshot],[data-clearphoto],[data-savememo],[data-savedraft],[data-note],[data-noteview],[data-editnote],[data-notespage],[data-delnote],[data-newnote],[data-savenote],[data-deletenote],[data-exportbook],[data-exportjson],[data-signin],[data-sendcode],[data-verifycode],[data-verifylink],[data-signout],[data-read],[data-toggleappx],[data-srcnote],[data-google],[data-refresh],[data-worksheet-add],[data-worksheet-save]') : null;
   if (!el) return;
   var ds = el.dataset;
+  if (ds.worksheetAdd){
+    var n = ds.worksheetAdd, body = document.getElementById('worksheet-rows');
+    if (body && n === S.week){
+      worksheetRowsOpen[n] = body.rows.length + 1;
+      body.innerHTML = worksheetRows(n,worksheetHeaders(WEEK_EXTRAS[n].field));
+      var next = body.rows[body.rows.length-1].querySelector('textarea'); if (next) next.focus();
+    }
+    return;
+  }
+  if (ds.worksheetSave){ worksheetStorageOK = persist(); worksheetUpdateStatus(ds.worksheetSave); return; }
   if (ds.go){ S.draft = null; S.editId = null; S.note = null; S.noteId = null; S.saveMsg = ''; goto(ds.go); return; }
   if (ds.month){ S.month = +ds.month; persist(); render(); return; }
   if (ds.lecture){ if (S.screen !== 'lecture') S.lecBack = S.screen === 'week' || S.screen === 'topic' ? S.screen : 'lectures'; S.lecture = ds.lecture; goto('lecture'); window.scrollTo(0, 0); return; }
@@ -1486,6 +1614,8 @@ document.addEventListener('click', function(e){
 });
 
 document.addEventListener('input', function(e){
+  var ds = e.target.dataset;
+  if (ds && ds.worksheet && ds.worksheetWeek){ worksheetSet(ds.worksheetWeek,ds.worksheet,e.target.value); return; }
   if (e.target.id === 'q'){ S.query = e.target.value; S.notesPage = 1; var list = document.getElementById('jlist'); if (list){ var tmp = document.createElement('div'); tmp.innerHTML = S.screen === 'notes' ? notes() : journalList(); var nl = tmp.querySelector('#jlist'); list.innerHTML = nl ? nl.innerHTML : ''; var pg = document.querySelector('.pager'); var npg = tmp.querySelector('.pager'); if (pg) pg.outerHTML = npg ? npg.outerHTML : ''; } }
 });
 
@@ -1530,6 +1660,8 @@ function isWriting(){
 // 다른 기기의 새 기록을 가져온다. 보고 있던 달과 주차는 그대로 둔다
 function syncNow(){
   if (!window.SS || !SS.user) return;
+  var focused = document.activeElement;
+  if (focused && focused.dataset && focused.dataset.worksheet) return;
   SS.changed(function(){
     SS.pull(function(row, failed){
       if (failed || SS.busy) return;
@@ -1583,7 +1715,7 @@ setInterval(wake, 60000);
 setTimeout(wake, 2500);
 
 if (window.SS){
-  SS.onchange = function(){ var el = document.getElementById('syncstate'); if (el) el.textContent = syncLabel(); };
+  SS.onchange = function(){ var el = document.getElementById('syncstate'); if (el) el.textContent = syncLabel(); worksheetUpdateStatus(S.week); };
   SS.onauth = afterAuth;
   SS.boot(afterAuth);
 } else {
